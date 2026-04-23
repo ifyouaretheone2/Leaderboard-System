@@ -70,6 +70,84 @@
       margin-bottom: 10px;
       font-size: 13px;
     }
+    .filter-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto auto;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid #e5eaf3;
+    }
+    .pagination-info {
+      color: #64748b;
+      font-size: 13px;
+    }
+    .pagination-buttons {
+      display: flex;
+      gap: 8px;
+    }
+    .pagination-buttons button {
+      padding: 8px 16px;
+    }
+    .pagination-buttons button:disabled {
+      background: #cbd5e1;
+      cursor: not-allowed;
+    }
+    .error-toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: #e11d48;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      z-index: 1000;
+      display: none;
+      animation: slideIn 0.3s ease;
+    }
+    @keyframes slideIn {
+      from {
+        transform: translateX(100%);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
+    .input-error {
+      border-color: #e11d48 !important;
+    }
+    .error-text {
+      color: #e11d48;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .success-toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: #059669;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      z-index: 1000;
+      display: none;
+      animation: slideIn 0.3s ease;
+    }
+    .separator {
+      height: 1px;
+      background: #e5eaf3;
+      margin: 20px 0;
+    }
   </style>
 </head>
 <body>
@@ -84,6 +162,16 @@
       <button id="saveBtn">新增</button>
     </div>
 
+    <div class="separator"></div>
+
+    <p class="hint">筛选与搜索（输入后点击搜索按钮生效）</p>
+    <div class="filter-row">
+      <input id="filterGameName" placeholder="游戏筛选（精确匹配）" />
+      <input id="filterPlayerKeyword" placeholder="玩家关键词（模糊搜索）" />
+      <button id="searchBtn">搜索</button>
+      <button id="resetBtn" class="secondary">重置</button>
+    </div>
+
     <table>
       <thead>
         <tr>
@@ -96,11 +184,27 @@
       </thead>
       <tbody id="tableBody"></tbody>
     </table>
+
+    <div class="pagination">
+      <div class="pagination-info" id="paginationInfo">共 0 条记录</div>
+      <div class="pagination-buttons">
+        <button id="prevBtn" class="secondary" disabled>上一页</button>
+        <button id="nextBtn" class="secondary" disabled>下一页</button>
+      </div>
+    </div>
   </div>
+
+  <div id="errorToast" class="error-toast"></div>
+  <div id="successToast" class="success-toast"></div>
 
   <script>
     const api = "/api/scores";
+    const pageSize = 5;
     let editingId = null;
+    let currentPage = 1;
+    let filterGameName = "";
+    let filterPlayerKeyword = "";
+    let allData = [];
 
     const playerNameInput = document.getElementById("playerName");
     const gameNameInput = document.getElementById("gameName");
@@ -108,57 +212,222 @@
     const saveBtn = document.getElementById("saveBtn");
     const tableBody = document.getElementById("tableBody");
 
+    const filterGameNameInput = document.getElementById("filterGameName");
+    const filterPlayerKeywordInput = document.getElementById("filterPlayerKeyword");
+    const searchBtn = document.getElementById("searchBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const paginationInfo = document.getElementById("paginationInfo");
+    const errorToast = document.getElementById("errorToast");
+    const successToast = document.getElementById("successToast");
+
+    function showError(message) {
+      errorToast.textContent = message;
+      errorToast.style.display = "block";
+      setTimeout(() => {
+        errorToast.style.display = "none";
+      }, 3000);
+    }
+
+    function showSuccess(message) {
+      successToast.textContent = message;
+      successToast.style.display = "block";
+      setTimeout(() => {
+        successToast.style.display = "none";
+      }, 2000);
+    }
+
+    function clearInputErrors() {
+      playerNameInput.classList.remove("input-error");
+      gameNameInput.classList.remove("input-error");
+      scoreInput.classList.remove("input-error");
+    }
+
+    function validateForm() {
+      clearInputErrors();
+      let valid = true;
+      const errors = [];
+
+      const playerName = playerNameInput.value.trim();
+      const gameName = gameNameInput.value.trim();
+      const score = Number(scoreInput.value);
+
+      if (!playerName) {
+        playerNameInput.classList.add("input-error");
+        errors.push("请输入玩家名称");
+        valid = false;
+      } else if (playerName.length > 50) {
+        playerNameInput.classList.add("input-error");
+        errors.push("玩家名称不能超过50个字符");
+        valid = false;
+      }
+
+      if (!gameName) {
+        gameNameInput.classList.add("input-error");
+        errors.push("请输入游戏名称");
+        valid = false;
+      } else if (gameName.length > 100) {
+        gameNameInput.classList.add("input-error");
+        errors.push("游戏名称不能超过100个字符");
+        valid = false;
+      }
+
+      if (Number.isNaN(score) || score < 0) {
+        scoreInput.classList.add("input-error");
+        errors.push("请输入有效的分数（>= 0）");
+        valid = false;
+      } else if (score > 999999999) {
+        scoreInput.classList.add("input-error");
+        errors.push("分数不能超过999,999,999");
+        valid = false;
+      }
+
+      if (!valid) {
+        showError(errors.join("；"));
+      }
+      return valid;
+    }
+
     saveBtn.addEventListener("click", async () => {
+      if (!validateForm()) return;
+
       const payload = {
         playerName: playerNameInput.value.trim(),
         gameName: gameNameInput.value.trim(),
         score: Number(scoreInput.value)
       };
 
-      if (!payload.playerName || !payload.gameName || Number.isNaN(payload.score) || payload.score < 0) {
-        alert("请输入有效的玩家、游戏和分数。");
-        return;
-      }
+      try {
+        let res;
+        if (editingId === null) {
+          res = await fetch(api, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+        } else {
+          res = await fetch(`${api}?id=${editingId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+        }
 
-      if (editingId === null) {
-        await fetch(api, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-      } else {
-        await fetch(`${api}?id=${editingId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-      }
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({ error: "操作失败" }));
+          showError(errorData.error || "操作失败");
+          return;
+        }
 
-      resetForm();
-      await loadScores();
+        showSuccess(editingId === null ? "新增成功！" : "修改成功！");
+        resetForm();
+        currentPage = 1;
+        await loadScores();
+      } catch (e) {
+        showError("网络错误，请稍后重试");
+      }
+    });
+
+    searchBtn.addEventListener("click", () => {
+      filterGameName = filterGameNameInput.value.trim();
+      filterPlayerKeyword = filterPlayerKeywordInput.value.trim();
+      currentPage = 1;
+      loadScores();
+    });
+
+    resetBtn.addEventListener("click", () => {
+      filterGameNameInput.value = "";
+      filterPlayerKeywordInput.value = "";
+      filterGameName = "";
+      filterPlayerKeyword = "";
+      currentPage = 1;
+      loadScores();
+    });
+
+    prevBtn.addEventListener("click", () => {
+      if (currentPage > 1) {
+        currentPage--;
+        loadScores();
+      }
+    });
+
+    nextBtn.addEventListener("click", () => {
+      currentPage++;
+      loadScores();
+    });
+
+    playerNameInput.addEventListener("input", () => {
+      playerNameInput.classList.remove("input-error");
+    });
+
+    gameNameInput.addEventListener("input", () => {
+      gameNameInput.classList.remove("input-error");
+    });
+
+    scoreInput.addEventListener("input", () => {
+      scoreInput.classList.remove("input-error");
     });
 
     async function loadScores() {
-      const res = await fetch(api);
-      const data = await res.json();
+      const params = new URLSearchParams();
+      params.set("page", currentPage);
+      params.set("pageSize", pageSize);
+      if (filterGameName) {
+        params.set("gameName", filterGameName);
+      }
+      if (filterPlayerKeyword) {
+        params.set("playerKeyword", filterPlayerKeyword);
+      }
 
-      tableBody.innerHTML = "";
-      data.forEach(item => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td>${item.id}</td>
-          <td>${item.playerName}</td>
-          <td>${item.gameName}</td>
-          <td>${item.score}</td>
-          <td>
-            <button class="secondary" data-edit="${item.id}">编辑</button>
-            <button class="danger" data-delete="${item.id}">删除</button>
-          </td>
-        `;
-        tableBody.appendChild(tr);
-      });
+      try {
+        const res = await fetch(`${api}?${params.toString()}`);
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({ error: "加载失败" }));
+          showError(errorData.error || "加载失败");
+          return;
+        }
 
-      bindActions(data);
+        const result = await res.json();
+        allData = result.data;
+
+        tableBody.innerHTML = "";
+
+        if (allData.length === 0) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td colspan="5" style="text-align:center;color:#64748b;padding:20px;">暂无数据</td>`;
+          tableBody.appendChild(tr);
+        } else {
+          allData.forEach(item => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td>${item.id}</td>
+              <td>${escapeHtml(item.playerName)}</td>
+              <td>${escapeHtml(item.gameName)}</td>
+              <td>${item.score.toLocaleString()}</td>
+              <td>
+                <button class="secondary" data-edit="${item.id}">编辑</button>
+                <button class="danger" data-delete="${item.id}">删除</button>
+              </td>
+            `;
+            tableBody.appendChild(tr);
+          });
+        }
+
+        paginationInfo.textContent = `共 ${result.total} 条记录，第 ${result.page}/${result.totalPages} 页`;
+        prevBtn.disabled = currentPage <= 1;
+        nextBtn.disabled = currentPage >= result.totalPages;
+
+        bindActions(allData);
+      } catch (e) {
+        showError("网络错误，请稍后重试");
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
     }
 
     function bindActions(data) {
@@ -172,16 +441,29 @@
           gameNameInput.value = target.gameName;
           scoreInput.value = target.score;
           saveBtn.textContent = "保存修改";
+          clearInputErrors();
         };
       });
 
       document.querySelectorAll("[data-delete]").forEach(btn => {
         btn.onclick = async () => {
-          const id = Number(btn.getAttribute("data-delete"));
           if (!confirm("确定删除该记录吗？")) return;
-          await fetch(`${api}?id=${id}`, { method: "DELETE" });
-          if (editingId === id) resetForm();
-          await loadScores();
+          try {
+            const id = Number(btn.getAttribute("data-delete"));
+            const res = await fetch(`${api}?id=${id}`, { method: "DELETE" });
+
+            if (!res.ok) {
+              const errorData = await res.json().catch(() => ({ error: "删除失败" }));
+              showError(errorData.error || "删除失败");
+              return;
+            }
+
+            showSuccess("删除成功！");
+            if (editingId === id) resetForm();
+            await loadScores();
+          } catch (e) {
+            showError("网络错误，请稍后重试");
+          }
         };
       });
     }
@@ -192,6 +474,7 @@
       gameNameInput.value = "";
       scoreInput.value = "";
       saveBtn.textContent = "新增";
+      clearInputErrors();
     }
 
     loadScores();
