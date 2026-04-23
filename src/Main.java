@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -113,9 +114,78 @@ public class Main {
         }
 
         private void handleGet(HttpExchange exchange) throws IOException {
+            Map<String, String> query = parseQuery(exchange.getRequestURI());
+
+            String gameNameFilter = query.get("gameName");
+            String playerKeyword = query.get("playerKeyword");
+            String pageRaw = query.get("page");
+            String pageSizeRaw = query.get("pageSize");
+
+            if (gameNameFilter != null) {
+                gameNameFilter = URLDecoder.decode(gameNameFilter, StandardCharsets.UTF_8);
+            }
+            if (playerKeyword != null) {
+                playerKeyword = URLDecoder.decode(playerKeyword, StandardCharsets.UTF_8);
+            }
+
+            int page = 1;
+            int pageSize = 10;
+
+            if (pageRaw != null && !pageRaw.isBlank()) {
+                try {
+                    page = Integer.parseInt(pageRaw);
+                    if (page < 1) page = 1;
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Invalid page number");
+                }
+            }
+
+            if (pageSizeRaw != null && !pageSizeRaw.isBlank()) {
+                try {
+                    pageSize = Integer.parseInt(pageSizeRaw);
+                    if (pageSize < 1) pageSize = 10;
+                    if (pageSize > 100) pageSize = 100;
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Invalid page size");
+                }
+            }
+
             List<ScoreEntry> snapshot = new ArrayList<>(SCORES);
+
+            if (gameNameFilter != null && !gameNameFilter.isBlank()) {
+                final String finalGameNameFilter = gameNameFilter;
+                snapshot.removeIf(entry -> !entry.gameName().equalsIgnoreCase(finalGameNameFilter));
+            }
+
+            if (playerKeyword != null && !playerKeyword.isBlank()) {
+                final String finalPlayerKeyword = playerKeyword.toLowerCase();
+                snapshot.removeIf(entry -> !entry.playerName().toLowerCase().contains(finalPlayerKeyword));
+            }
+
             snapshot.sort(Comparator.comparingInt(ScoreEntry::score).reversed());
-            sendJson(exchange, 200, toJsonArray(snapshot));
+
+            int total = snapshot.size();
+            int totalPages = total == 0 ? 1 : (total + pageSize - 1) / pageSize;
+
+            int fromIndex = (page - 1) * pageSize;
+            int toIndex = Math.min(fromIndex + pageSize, total);
+
+            List<ScoreEntry> pageData;
+            if (fromIndex >= total) {
+                pageData = new ArrayList<>();
+            } else {
+                pageData = snapshot.subList(fromIndex, toIndex);
+            }
+
+            String result = "{"
+                    + "\"data\":" + toJsonArray(pageData) + ","
+                    + "\"total\":" + total + ","
+                    + "\"page\":" + page + ","
+                    + "\"pageSize\":" + pageSize + ","
+                    + "\"totalPages\":" + totalPages
+                    + "}";
+
+            sendJson(exchange, 200, result);
         }
 
         private void handlePost(HttpExchange exchange) throws IOException {
