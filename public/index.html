@@ -251,7 +251,8 @@
 
       const playerName = playerNameInput.value.trim();
       const gameName = gameNameInput.value.trim();
-      const score = Number(scoreInput.value);
+      const scoreRaw = scoreInput.value.trim();
+      const score = Number(scoreRaw);
 
       if (!playerName) {
         playerNameInput.classList.add("input-error");
@@ -273,9 +274,17 @@
         valid = false;
       }
 
-      if (Number.isNaN(score) || score < 0) {
+      if (!scoreRaw) {
+        scoreInput.classList.add("input-error");
+        errors.push("请输入分数");
+        valid = false;
+      } else if (Number.isNaN(score) || score < 0) {
         scoreInput.classList.add("input-error");
         errors.push("请输入有效的分数（>= 0）");
+        valid = false;
+      } else if (!/^-?\d+$/.test(scoreRaw)) {
+        scoreInput.classList.add("input-error");
+        errors.push("分数必须是整数");
         valid = false;
       } else if (score > 999999999) {
         scoreInput.classList.add("input-error");
@@ -389,6 +398,13 @@
         }
 
         const result = await res.json();
+
+        if (currentPage > result.totalPages && result.total > 0) {
+          currentPage = result.totalPages;
+          await loadScores();
+          return;
+        }
+
         allData = result.data;
 
         tableBody.innerHTML = "";
