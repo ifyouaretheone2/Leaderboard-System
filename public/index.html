@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>游戏排行榜管理系统</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f7fb;
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+    }
+    h1 {
+      margin-top: 0;
+      color: #1f2a44;
+    }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    input {
+      padding: 10px;
+      border: 1px solid #cfd7e6;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 14px;
+      color: white;
+      background: #2b6cff;
+    }
+    button.secondary {
+      background: #64748b;
+    }
+    button.danger {
+      background: #e11d48;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    th, td {
+      border-bottom: 1px solid #e5eaf3;
+      text-align: left;
+      padding: 10px;
+      font-size: 14px;
+    }
+    th {
+      color: #334155;
+      background: #f8fafc;
+    }
+    .hint {
+      color: #475569;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>游戏排行榜管理系统</h1>
+    <p class="hint">无数据库版本，数据存储在 Java 后端内存中。刷新服务后会重置。</p>
+
+    <div class="form-row">
+      <input id="playerName" placeholder="玩家名称" />
+      <input id="gameName" placeholder="游戏名称" />
+      <input id="score" type="number" min="0" placeholder="分数" />
+      <button id="saveBtn">新增</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>玩家</th>
+          <th>游戏</th>
+          <th>分数</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const api = "/api/scores";
+    let editingId = null;
+
+    const playerNameInput = document.getElementById("playerName");
+    const gameNameInput = document.getElementById("gameName");
+    const scoreInput = document.getElementById("score");
+    const saveBtn = document.getElementById("saveBtn");
+    const tableBody = document.getElementById("tableBody");
+
+    saveBtn.addEventListener("click", async () => {
+      const payload = {
+        playerName: playerNameInput.value.trim(),
+        gameName: gameNameInput.value.trim(),
+        score: Number(scoreInput.value)
+      };
+
+      if (!payload.playerName || !payload.gameName || Number.isNaN(payload.score) || payload.score < 0) {
+        alert("请输入有效的玩家、游戏和分数。");
+        return;
+      }
+
+      if (editingId === null) {
+        await fetch(api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      } else {
+        await fetch(`${api}?id=${editingId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      resetForm();
+      await loadScores();
+    });
+
+    async function loadScores() {
+      const res = await fetch(api);
+      const data = await res.json();
+
+      tableBody.innerHTML = "";
+      data.forEach(item => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${item.id}</td>
+          <td>${item.playerName}</td>
+          <td>${item.gameName}</td>
+          <td>${item.score}</td>
+          <td>
+            <button class="secondary" data-edit="${item.id}">编辑</button>
+            <button class="danger" data-delete="${item.id}">删除</button>
+          </td>
+        `;
+        tableBody.appendChild(tr);
+      });
+
+      bindActions(data);
+    }
+
+    function bindActions(data) {
+      document.querySelectorAll("[data-edit]").forEach(btn => {
+        btn.onclick = () => {
+          const id = Number(btn.getAttribute("data-edit"));
+          const target = data.find(x => x.id === id);
+          if (!target) return;
+          editingId = id;
+          playerNameInput.value = target.playerName;
+          gameNameInput.value = target.gameName;
+          scoreInput.value = target.score;
+          saveBtn.textContent = "保存修改";
+        };
+      });
+
+      document.querySelectorAll("[data-delete]").forEach(btn => {
+        btn.onclick = async () => {
+          const id = Number(btn.getAttribute("data-delete"));
+          if (!confirm("确定删除该记录吗？")) return;
+          await fetch(`${api}?id=${id}`, { method: "DELETE" });
+          if (editingId === id) resetForm();
+          await loadScores();
+        };
+      });
+    }
+
+    function resetForm() {
+      editingId = null;
+      playerNameInput.value = "";
+      gameNameInput.value = "";
+      scoreInput.value = "";
+      saveBtn.textContent = "新增";
+    }
+
+    loadScores();
+  </script>
+</body>
+</html>
